@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ProcCity - 3D Linux Process Telemetry</title>
+  <link rel="stylesheet" href="/static/css/style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <!-- Top HUD -->
+  <header id="hud">
+    <div class="hud-brand">
+      <span class="brand-title">ProcCity</span>
+      <span id="conn-badge" class="badge badge-warn">Connecting</span>
+    </div>
+
+    <div class="hud-metrics">
+      <div class="metric">
+        <span class="metric-label">CPU</span>
+        <span id="hud-cpu" class="metric-val">0.0%</span>
+      </div>
+      <div class="metric">
+        <span class="metric-label">Memory</span>
+        <span id="hud-mem" class="metric-val">0 / 0 MB</span>
+      </div>
+      <div class="metric">
+        <span class="metric-label">Load</span>
+        <span id="hud-load" class="metric-val">0.00</span>
+      </div>
+      <div class="metric">
+        <span class="metric-label">Processes</span>
+        <span id="hud-procs" class="metric-val">0</span>
+      </div>
+      <div class="metric metric-alert" id="btn-toggle-alerts" title="Toggle Anomaly Alerts">
+        <span class="metric-label">Anomalies</span>
+        <span id="hud-anomalies" class="metric-val">0</span>
+      </div>
+    </div>
+
+    <div class="hud-controls">
+      <input id="search-input" type="text" placeholder="Search PID or name..." />
+      <select id="filter-user">
+        <option value="">All Users</option>
+      </select>
+      <select id="filter-state">
+        <option value="">All States</option>
+        <option value="R">Running (R)</option>
+        <option value="S">Sleeping (S)</option>
+        <option value="D">Disk Wait (D)</option>
+        <option value="Z">Zombie (Z)</option>
+        <option value="T">Stopped (T)</option>
+      </select>
+      <label class="checkbox-label">
+        <input type="checkbox" id="filter-anomaly" />
+        Anomalies only
+      </label>
+      <button id="btn-topview" class="btn">Top View</button>
+      <button id="btn-daynight" class="btn">Day/Night</button>
+      <button id="btn-history" class="btn">History</button>
+    </div>
+  </header>
+
+  <!-- Hover Tooltip -->
+  <div id="tooltip" class="tooltip hidden"></div>
+
+  <!-- Left Drawer: Anomaly Alerts -->
+  <aside id="alerts-drawer" class="drawer drawer-left">
+    <div class="drawer-header">
+      <h3>Active Anomalies</h3>
+      <button id="btn-close-alerts" class="btn-icon">x</button>
+    </div>
+    <div id="alerts-list" class="drawer-body">
+      <p class="muted">No active anomalies detected.</p>
+    </div>
+  </aside>
+
+  <!-- Right Panel: Selected Process Details -->
+  <aside id="proc-panel" class="drawer drawer-right hidden">
+    <div class="drawer-header">
+      <div>
+        <h3 id="panel-name">process</h3>
+        <span id="panel-pid" class="muted">PID 0</span>
+      </div>
+      <button id="btn-close-panel" class="btn-icon">x</button>
+    </div>
+    <div class="drawer-body">
+      <div class="detail-grid">
+        <div><span class="muted">User</span><strong id="panel-user">-</strong></div>
+        <div><span class="muted">State</span><strong id="panel-state">-</strong></div>
+        <div><span class="muted">PPID</span><strong id="panel-ppid">-</strong></div>
+        <div><span class="muted">Nice / Pri</span><strong id="panel-nice">-</strong></div>
+        <div><span class="muted">CPU %</span><strong id="panel-cpu">-</strong></div>
+        <div><span class="muted">RSS / VMS</span><strong id="panel-mem">-</strong></div>
+        <div><span class="muted">Threads</span><strong id="panel-threads">-</strong></div>
+        <div><span class="muted">Open FDs</span><strong id="panel-fds">-</strong></div>
+        <div><span class="muted">Ctx Sw (V/NV)</span><strong id="panel-ctxt">-</strong></div>
+        <div><span class="muted">I/O (R/W)</span><strong id="panel-io">-</strong></div>
+      </div>
+
+      <div class="cmdline-box">
+        <span class="muted">Command Line</span>
+        <code id="panel-cmdline">-</code>
+      </div>
+
+      <div class="charts-box">
+        <div class="chart-wrap">
+          <span class="muted">CPU % History</span>
+          <canvas id="chart-cpu" width="260" height="56"></canvas>
+        </div>
+        <div class="chart-wrap">
+          <span class="muted">RSS Memory (MB)</span>
+          <canvas id="chart-mem" width="260" height="56"></canvas>
+        </div>
+      </div>
+
+      <div class="actions-box">
+        <span class="muted">Process Control</span>
+        <div class="action-buttons">
+          <button class="btn btn-warn" data-action="SIGTERM">Terminate</button>
+          <button class="btn btn-danger" data-action="SIGKILL">Kill</button>
+          <button class="btn" data-action="SIGSTOP">Pause</button>
+          <button class="btn" data-action="SIGCONT">Resume</button>
+        </div>
+        <div class="renice-row">
+          <input id="renice-val" type="number" min="-20" max="19" value="0" />
+          <button id="btn-renice" class="btn">Set Nice</button>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- History Modal -->
+  <div id="history-modal" class="modal hidden">
+    <div class="modal-content">
+      <div class="drawer-header">
+        <h3>Telemetry History (SQLite)</h3>
+        <button id="btn-close-history" class="btn-icon">x</button>
+      </div>
+      <div class="history-tabs">
+        <button class="tab-btn active" data-tab="anomalies">Anomalies</button>
+        <button class="tab-btn" data-tab="events">Process Events</button>
+        <button class="tab-btn" data-tab="actions">Control Actions</button>
+      </div>
+      <div id="history-body" class="history-body"></div>
+    </div>
+  </div>
+
+  <!-- Minimap -->
+  <canvas id="minimap" width="160" height="160"></canvas>
+
+  <!-- Toast -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module" src="/static/js/ui.js"></script>
+</body>
+</html>

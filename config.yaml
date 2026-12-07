@@ -1,0 +1,31 @@
+# ProcCity configuration
+
+server:
+  host: "0.0.0.0"
+  port: 8000
+  sample_interval_sec: 1.0
+  db_path: "proccity.db"
+
+anomaly:
+  window_size: 20
+  ewma_alpha: 0.3
+  zscore_threshold: 2.8
+
+  # Sustained high CPU
+  cpu_high_percent: 80.0
+  cpu_sustained_samples: 5
+
+  # Memory leak detection (linear regression slope on RSS in MB/sample)
+  mem_leak_min_samples: 10
+  mem_leak_slope_mb: 0.5
+  mem_high_mb: 1024.0
+
+  # Fork burst (new processes spawned in one sample interval)
+  fork_burst_count: 8
+
+  # Resource limits
+  max_threads_warn: 64
+  max_fds_warn: 256
+
+  # Uninterruptible sleep (D state) duration in samples
+  d_state_samples: 5
